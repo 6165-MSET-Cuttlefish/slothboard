@@ -81,6 +81,8 @@ export default class Field {
     this.overlay = {
       ops: [],
     };
+
+    this.warnedOpTypes = new Set();
   }
 
   setOverlay(overlay) {
@@ -149,7 +151,7 @@ export default class Field {
 
     this.ctx.lineCap = 'butt';
 
-    for (let op of this.overlay.ops) {
+    const drawOp = (op) => {
       switch (op.type) {
         case 'scale':
           userScaleX = op.scaleX;
@@ -348,6 +350,20 @@ export default class Field {
         }
         default:
           throw new Error(`unknown operation: ${op.type}`);
+      }
+    };
+
+    for (const op of this.overlay.ops) {
+      try {
+        drawOp(op);
+      } catch (e) {
+        const type = String(op?.type);
+        if (!this.warnedOpTypes.has(type)) {
+          this.warnedOpTypes.add(type);
+          console.warn('Skipping field overlay op that failed to draw', op, e);
+        }
+        // an op that throws partway can leave its own transform behind
+        setUserTransform();
       }
     }
 
