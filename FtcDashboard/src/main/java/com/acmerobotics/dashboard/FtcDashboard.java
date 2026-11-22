@@ -43,6 +43,7 @@ import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerImpl;
 import com.qualcomm.robotcore.exception.RobotCoreException;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.ReadWriteFile;
 import com.qualcomm.robotcore.util.RobotLog;
 import com.qualcomm.robotcore.util.ThreadPool;
 import com.qualcomm.robotcore.util.WebHandlerManager;
@@ -368,7 +369,7 @@ public class FtcDashboard implements OpModeManagerImpl.Notifications, DashboardT
                         for (RobotConfigFile value : l.values()) {
                             try {
                                 String name = value.getName();
-                                String xmlContent = xmlPullParserToString(value.getXml());
+                                String xmlContent = readHardwareConfigXml(value);
                                 boolean readOnly = value.isReadOnly();
 
                                 hardwareConfigs.add(new HardwareConfig(name, xmlContent, readOnly));
@@ -383,7 +384,7 @@ public class FtcDashboard implements OpModeManagerImpl.Notifications, DashboardT
                                                 + name
                                                 + " filepath: "
                                                 + value.getFullPath());
-                            } catch (java.io.FileNotFoundException | XmlPullParserException e) {
+                            } catch (IOException | XmlPullParserException e) {
                                 RobotLog.ee(
                                         TAG,
                                         "Failed to read hardware config: " + value.getName(),
@@ -414,6 +415,16 @@ public class FtcDashboard implements OpModeManagerImpl.Notifications, DashboardT
         } else {
             RobotLog.w(TAG, "Hardware config file does not exist: " + name);
         }
+    }
+
+    private String readHardwareConfigXml(RobotConfigFile file)
+            throws IOException, XmlPullParserException {
+        String xmlContent = xmlPullParserToString(file.getXml());
+        if (xmlContent.isEmpty() && !file.isReadOnly()) {
+            // a malformed file parses to "", so send its text to open it in text mode
+            xmlContent = ReadWriteFile.readFileOrThrow(file.getFullPath());
+        }
+        return xmlContent;
     }
 
     public String xmlPullParserToString(XmlPullParser parser) {
@@ -997,13 +1008,13 @@ public class FtcDashboard implements OpModeManagerImpl.Notifications, DashboardT
 
                             for (RobotConfigFile value : l.values()) {
                                 try {
-                                    String xmlContent = xmlPullParserToString(value.getXml());
+                                    String xmlContent = readHardwareConfigXml(value);
                                     boolean readOnly = value.isReadOnly();
 
                                     hardwareConfigs.add(
                                             new HardwareConfig(
                                                     value.getName(), xmlContent, readOnly));
-                                } catch (java.io.FileNotFoundException | XmlPullParserException e) {
+                                } catch (IOException | XmlPullParserException e) {
                                     RobotLog.ee(
                                             TAG,
                                             "Failed to read hardware config: " + value.getName(),

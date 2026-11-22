@@ -23,9 +23,12 @@ export const maxDevices: MaxDevices = {
 const clamp = (val: number, min: number, max: number) =>
   Math.max(min, Math.min(max, val));
 
-interface RobotSectionState {
+interface PortalSectionState {
   controlHubs: boolean;
   expansionHubs: boolean;
+}
+
+interface RobotSectionState {
   otherDevices: boolean;
 }
 
@@ -902,202 +905,130 @@ export class Custom extends Hub {
   }
 }
 
-export class Robot {
+const getAttr = (el: Element, name: string, def = ''): string =>
+  el.getAttribute(name) ?? def;
+
+export class LynxUsbDevice {
+  public name = 'Control Hub Portal';
+  public serialNumber = '(embedded)';
+  public parentModuleAddress = '173';
   public controlHubs: ControlHub[] = [];
   public expansionHubs: ExpansionHub[] = [];
-  public otherDevices: Device[] = [];
-  public name: string;
-  public collapsedSections: RobotSectionState;
+  public collapsedSections: PortalSectionState = {
+    controlHubs: false,
+    expansionHubs: false,
+  };
 
-  constructor() {
-    this.name = 'Control Hub Portal';
-    this.collapsedSections = {
-      controlHubs: false,
-      expansionHubs: false,
-      otherDevices: false,
-    };
+  public get label(): string {
+    return this.serialNumber === '(embedded)'
+      ? 'Control Hub Portal Name'
+      : `Expansion Hub Portal Name (serial ${this.serialNumber})`;
   }
 
-  public toString(): string {
-    const lines: string[] = [];
-    lines.push(`<Robot type="FirstInspires-FTC">`);
-    lines.push(
-      `    <LynxUsbDevice name="${this.name}" parentModuleAddress="173" serialNumber="(embedded)">`,
+  public fromXml(lynxUsbDeviceElement: Element): void {
+    this.name = getAttr(lynxUsbDeviceElement, 'name', this.name);
+    this.serialNumber = getAttr(
+      lynxUsbDeviceElement,
+      'serialNumber',
+      this.serialNumber,
     );
-    if (this.controlHubs.length || this.expansionHubs.length) {
-      for (const hub of [...this.controlHubs, ...this.expansionHubs]) {
-        hub
-          .toString()
-          .split('\n')
-          .forEach((line) =>
-            lines.push(line && line.trim() ? `        ${line}` : ''),
-          );
-      }
-    }
-    lines.push(`    </LynxUsbDevice>`);
-    for (const device of this.otherDevices) {
-      lines.push(`    ${device.toString()}`);
-    }
-    lines.push(`</Robot>`);
-    return lines.join('\n');
-  }
+    this.parentModuleAddress = getAttr(
+      lynxUsbDeviceElement,
+      'parentModuleAddress',
+      this.parentModuleAddress,
+    );
 
-  public fromXml(xmlString: string): void {
-    this.controlHubs = [];
-    this.expansionHubs = [];
-    this.otherDevices = [];
-    this.collapsedSections = {
-      controlHubs: false,
-      expansionHubs: false,
-      otherDevices: false,
-    };
+    for (const moduleNode of Array.from(lynxUsbDeviceElement.children)) {
+      if (moduleNode.tagName !== 'LynxModule') continue;
 
-    const parser = new DOMParser();
-    const xmlDoc = parser.parseFromString(xmlString, 'application/xml');
-    const robotElement = xmlDoc.getElementsByTagName('Robot')[0];
-    if (!robotElement) return;
-
-    this.name = robotElement.getAttribute('name') || 'Control Hub Portal';
-
-    const getAttr = (el: Element, name: string, def = ''): string =>
-      el.getAttribute(name) ?? def;
-
-    const lynxUsbDeviceElement =
-      robotElement.getElementsByTagName('LynxUsbDevice')[0];
-    if (lynxUsbDeviceElement) {
-      this.name = getAttr(lynxUsbDeviceElement, 'name') || this.name;
-
-      for (const moduleNode of Array.from(lynxUsbDeviceElement.children)) {
-        if (moduleNode.tagName !== 'LynxModule') continue;
-
-        const port = parseInt(getAttr(moduleNode, 'port', '0'), 10);
-        let hub: Hub;
-        if (port === 173) {
-          hub = new ControlHub();
-          this.controlHubs.push(hub as ControlHub);
-        } else {
-          hub = new ExpansionHub();
-          this.expansionHubs.push(hub as ExpansionHub);
-        }
-
-        hub.name = getAttr(moduleNode, 'name', hub.name);
-        hub.port = port;
-        hub.rawInnerText = moduleNode.textContent?.trim() || '';
-
-        for (const deviceEl of Array.from(moduleNode.children)) {
-          if (deviceEl.nodeType !== Node.ELEMENT_NODE) continue;
-          const tag = deviceEl.tagName;
-          const category = Object.keys(typeCollections).find((k) =>
-            Object.values(
-              typeCollections[k as keyof typeof typeCollections],
-            ).includes(tag),
-          ) as keyof typeof typeCollections | undefined;
-
-          let dev: Device;
-          if (category) {
-            switch (category) {
-              case 'Motor':
-                dev = new Motor();
-                break;
-              case 'Servo':
-                dev = new Servo();
-                break;
-              case 'Analog':
-                dev = new Analog();
-                break;
-              case 'Digital':
-                dev = new Digital();
-                break;
-              case 'I2c':
-                dev = new I2c();
-                break;
-              default:
-                dev = new CustomDevice(tag);
-                break;
-            }
-            dev.name = getAttr(deviceEl, 'name', dev.name);
-            if (deviceEl.hasAttribute('port'))
-              dev.port = parseInt(
-                getAttr(deviceEl, 'port', String(dev.port || 0)),
-                10,
-              );
-            dev.key = tag;
-            dev.type = tag;
-            dev.rawInnerText = deviceEl.textContent?.trim() || '';
-
-            if (dev instanceof I2c && deviceEl.hasAttribute('bus'))
-              (dev as I2c).bus = parseInt(
-                getAttr(deviceEl, 'bus', String((dev as I2c).bus || 0)),
-                10,
-              );
-
-            if (category === 'Motor') hub.motors.push(dev as Motor);
-            else if (category === 'Servo') hub.servos.push(dev as Servo);
-            else if (category === 'Analog')
-              hub.analogInputDevices.push(dev as Analog);
-            else if (category === 'Digital')
-              hub.digitalDevices.push(dev as Digital);
-            else if (category === 'I2c') hub.i2cDevices.push(dev as I2c);
-          } else {
-            const custom = new CustomDevice(tag);
-            custom.key = tag;
-            custom.type = tag;
-            custom.rawInnerText = deviceEl.textContent?.trim() || '';
-
-            for (const attr of Array.from(deviceEl.attributes)) {
-              custom.attributes.push({
-                key: attr.name || 'unknown',
-                val: attr.value,
-              });
-              if (attr.name === 'name') {
-                custom.name = attr.value;
-              } else if (attr.name === 'port') {
-                const p = parseInt(attr.value, 10);
-                if (!isNaN(p)) custom.port = p;
-              }
-            }
-            hub.customDevices.push(custom);
-          }
-        }
-      }
-    }
-
-    for (const child of Array.from(robotElement.children)) {
-      if (child.tagName === 'LynxUsbDevice') continue;
-
-      const tagName = child.tagName;
-      if (tagName === 'EthernetDevice') {
-        const device = new EthernetDevice();
-        device.name = getAttr(child, 'name', '');
-        device.serialNumber = getAttr(child, 'serialNumber', '');
-        device.ipAddress = getAttr(child, 'ipAddress', '');
-        if (child.hasAttribute('port'))
-          device.port = parseInt(getAttr(child, 'port', '0'), 10);
-        device.rawInnerText = child.textContent?.trim() || '';
-        this.otherDevices.push(device);
-      } else if (tagName === 'Webcam') {
-        const device = new Webcam();
-        device.name = getAttr(child, 'name', '');
-        device.serialNumber = getAttr(child, 'serialNumber', '');
-        device.rawInnerText = child.textContent?.trim() || '';
-        this.otherDevices.push(device);
+      const port = parseInt(getAttr(moduleNode, 'port', '0'), 10);
+      let hub: Hub;
+      if (port === 173) {
+        hub = new ControlHub();
+        this.controlHubs.push(hub as ControlHub);
       } else {
-        const parsedType = child.getAttribute('type') || tagName;
-        const customHub = new Custom(tagName, parsedType);
-        customHub.name = getAttr(child, 'name', 'CustomDevice');
-        customHub.rawInnerText = child.textContent?.trim() || '';
-        for (const attr of Array.from(child.attributes)) {
-          customHub.attributes.push({
-            key: attr.name || 'unknown',
-            val: attr.value,
-          });
-          if (attr.name === 'port') {
-            const p = parseInt(attr.value, 10);
-            if (!isNaN(p)) customHub.port = p;
+        hub = new ExpansionHub();
+        this.expansionHubs.push(hub as ExpansionHub);
+      }
+
+      hub.name = getAttr(moduleNode, 'name', hub.name);
+      hub.port = port;
+      hub.rawInnerText = moduleNode.textContent?.trim() || '';
+
+      for (const deviceEl of Array.from(moduleNode.children)) {
+        if (deviceEl.nodeType !== Node.ELEMENT_NODE) continue;
+        const tag = deviceEl.tagName;
+        const category = Object.keys(typeCollections).find((k) =>
+          Object.values(
+            typeCollections[k as keyof typeof typeCollections],
+          ).includes(tag),
+        ) as keyof typeof typeCollections | undefined;
+
+        let dev: Device;
+        if (category) {
+          switch (category) {
+            case 'Motor':
+              dev = new Motor();
+              break;
+            case 'Servo':
+              dev = new Servo();
+              break;
+            case 'Analog':
+              dev = new Analog();
+              break;
+            case 'Digital':
+              dev = new Digital();
+              break;
+            case 'I2c':
+              dev = new I2c();
+              break;
+            default:
+              dev = new CustomDevice(tag);
+              break;
           }
+          dev.name = getAttr(deviceEl, 'name', dev.name);
+          if (deviceEl.hasAttribute('port'))
+            dev.port = parseInt(
+              getAttr(deviceEl, 'port', String(dev.port || 0)),
+              10,
+            );
+          dev.key = tag;
+          dev.type = tag;
+          dev.rawInnerText = deviceEl.textContent?.trim() || '';
+
+          if (dev instanceof I2c && deviceEl.hasAttribute('bus'))
+            (dev as I2c).bus = parseInt(
+              getAttr(deviceEl, 'bus', String((dev as I2c).bus || 0)),
+              10,
+            );
+
+          if (category === 'Motor') hub.motors.push(dev as Motor);
+          else if (category === 'Servo') hub.servos.push(dev as Servo);
+          else if (category === 'Analog')
+            hub.analogInputDevices.push(dev as Analog);
+          else if (category === 'Digital')
+            hub.digitalDevices.push(dev as Digital);
+          else if (category === 'I2c') hub.i2cDevices.push(dev as I2c);
+        } else {
+          const custom = new CustomDevice(tag);
+          custom.key = tag;
+          custom.type = tag;
+          custom.rawInnerText = deviceEl.textContent?.trim() || '';
+
+          for (const attr of Array.from(deviceEl.attributes)) {
+            custom.attributes.push({
+              key: attr.name || 'unknown',
+              val: attr.value,
+            });
+            if (attr.name === 'name') {
+              custom.name = attr.value;
+            } else if (attr.name === 'port') {
+              const p = parseInt(attr.value, 10);
+              if (!isNaN(p)) custom.port = p;
+            }
+          }
+          hub.customDevices.push(custom);
         }
-        if (!customHub.type) customHub.type = tagName;
-        this.otherDevices.push(customHub);
       }
     }
   }
@@ -1106,17 +1037,18 @@ export class Robot {
     configChangeCallback: () => void,
     keyPrefix: string,
   ): JSX.Element {
-    const canAddControlHub = this.controlHubs.length < maxDevices.controlHubs;
+    const canAddControlHub =
+      this.serialNumber === '(embedded)' &&
+      this.controlHubs.length < maxDevices.controlHubs;
     const canAddExpansionHub =
       this.expansionHubs.length < maxDevices.expansionHubs;
 
     const isControlHubsCollapsed = this.collapsedSections.controlHubs;
     const isExpansionHubsCollapsed = this.collapsedSections.expansionHubs;
-    const isOtherDevicesCollapsed = this.collapsedSections.otherDevices;
 
     return (
-      <div key={keyPrefix} className="font-sans">
-        <label className="mr-1 text-sm">Control Hub Portal Name:</label>
+      <div key={keyPrefix}>
+        <label className="mr-1 text-sm">{this.label}:</label>
         <Input
           value={this.name}
           onChange={(v) => {
@@ -1230,6 +1162,112 @@ export class Robot {
             )}
         </div>
         <hr />
+      </div>
+    );
+  }
+}
+
+export class Robot {
+  public usbDevices: LynxUsbDevice[] = [new LynxUsbDevice()];
+  public otherDevices: Device[] = [];
+  public collapsedSections: RobotSectionState = { otherDevices: false };
+
+  public toString(): string {
+    const lines: string[] = [];
+    lines.push(`<Robot type="FirstInspires-FTC">`);
+    for (const usb of this.usbDevices) {
+      lines.push(
+        `    <LynxUsbDevice name="${usb.name}" parentModuleAddress="${usb.parentModuleAddress}" serialNumber="${usb.serialNumber}">`,
+      );
+      for (const hub of [...usb.controlHubs, ...usb.expansionHubs]) {
+        hub
+          .toString()
+          .split('\n')
+          .forEach((line) =>
+            lines.push(line && line.trim() ? `        ${line}` : ''),
+          );
+      }
+      lines.push(`    </LynxUsbDevice>`);
+    }
+    for (const device of this.otherDevices) {
+      lines.push(`    ${device.toString()}`);
+    }
+    lines.push(`</Robot>`);
+    return lines.join('\n');
+  }
+
+  public fromXml(xmlString: string): void {
+    this.usbDevices = [new LynxUsbDevice()];
+    this.otherDevices = [];
+    this.collapsedSections = { otherDevices: false };
+
+    const parser = new DOMParser();
+    const xmlDoc = parser.parseFromString(xmlString, 'application/xml');
+    const robotElement = xmlDoc.getElementsByTagName('Robot')[0];
+    if (!robotElement) return;
+
+    const usbElements = Array.from(robotElement.children).filter(
+      (child) => child.tagName === 'LynxUsbDevice',
+    );
+    if (usbElements.length) {
+      this.usbDevices = usbElements.map((el) => {
+        const usb = new LynxUsbDevice();
+        usb.fromXml(el);
+        return usb;
+      });
+    }
+
+    for (const child of Array.from(robotElement.children)) {
+      if (child.tagName === 'LynxUsbDevice') continue;
+
+      const tagName = child.tagName;
+      if (tagName === 'EthernetDevice') {
+        const device = new EthernetDevice();
+        device.name = getAttr(child, 'name', '');
+        device.serialNumber = getAttr(child, 'serialNumber', '');
+        device.ipAddress = getAttr(child, 'ipAddress', '');
+        if (child.hasAttribute('port'))
+          device.port = parseInt(getAttr(child, 'port', '0'), 10);
+        device.rawInnerText = child.textContent?.trim() || '';
+        this.otherDevices.push(device);
+      } else if (tagName === 'Webcam') {
+        const device = new Webcam();
+        device.name = getAttr(child, 'name', '');
+        device.serialNumber = getAttr(child, 'serialNumber', '');
+        device.rawInnerText = child.textContent?.trim() || '';
+        this.otherDevices.push(device);
+      } else {
+        const parsedType = child.getAttribute('type') || tagName;
+        const customHub = new Custom(tagName, parsedType);
+        customHub.name = getAttr(child, 'name', 'CustomDevice');
+        customHub.rawInnerText = child.textContent?.trim() || '';
+        for (const attr of Array.from(child.attributes)) {
+          customHub.attributes.push({
+            key: attr.name || 'unknown',
+            val: attr.value,
+          });
+          if (attr.name === 'port') {
+            const p = parseInt(attr.value, 10);
+            if (!isNaN(p)) customHub.port = p;
+          }
+        }
+        if (!customHub.type) customHub.type = tagName;
+        this.otherDevices.push(customHub);
+      }
+    }
+  }
+
+  public renderAsGui(
+    configChangeCallback: () => void,
+    keyPrefix: string,
+  ): JSX.Element {
+    const isOtherDevicesCollapsed = this.collapsedSections.otherDevices;
+
+    return (
+      <div key={keyPrefix} className="font-sans">
+        {this.usbDevices.map((usb, index) =>
+          usb.renderAsGui(configChangeCallback, `${keyPrefix}-usb-${index}`),
+        )}
 
         <div>
           <div
@@ -1329,8 +1367,10 @@ export class Robot {
   public validate(): string[] {
     const errors: string[] = [];
 
-    if (!this.name || this.name.trim() === '') {
-      errors.push('Control Hub Portal Name cannot be empty.');
+    for (const usb of this.usbDevices) {
+      if (!usb.name || usb.name.trim() === '') {
+        errors.push(`${usb.label} cannot be empty.`);
+      }
     }
 
     const isInt = (n: unknown): n is number => Number.isInteger(n);
@@ -1388,8 +1428,10 @@ export class Robot {
       }
     };
 
-    const hubs = [...this.controlHubs, ...this.expansionHubs];
-    const usedHubPorts: Record<number, string[]> = {};
+    const hubs = this.usbDevices.flatMap((usb) => [
+      ...usb.controlHubs,
+      ...usb.expansionHubs,
+    ]);
     hubs.forEach((hub) => {
       if (!hub.name) errors.push(`Hub of type ${hub.type} has an empty name.`);
       if (hub instanceof ControlHub && hub.port !== 173) {
@@ -1406,8 +1448,6 @@ export class Robot {
           `Hub "${hub.name}" port ${hub.port} is out of range (0-255).`,
         );
       }
-      if (!usedHubPorts[hub.port]) usedHubPorts[hub.port] = [];
-      usedHubPorts[hub.port].push(hub.name || '(unnamed)');
 
       checkUnexpectedInnerText(hub, 'Hub');
 
@@ -1486,11 +1526,20 @@ export class Robot {
       });
     });
 
-    for (const p in usedHubPorts) {
-      if (usedHubPorts[p].length > 1) {
-        errors.push(
-          `Duplicate hub port ${p} used by hubs: ${usedHubPorts[p].join(', ')}`,
-        );
+    for (const usb of this.usbDevices) {
+      const usedHubPorts: Record<number, string[]> = {};
+      [...usb.controlHubs, ...usb.expansionHubs].forEach((hub) => {
+        if (!usedHubPorts[hub.port]) usedHubPorts[hub.port] = [];
+        usedHubPorts[hub.port].push(hub.name || '(unnamed)');
+      });
+      for (const p in usedHubPorts) {
+        if (usedHubPorts[p].length > 1) {
+          errors.push(
+            `Duplicate hub port ${p} used by hubs: ${usedHubPorts[p].join(
+              ', ',
+            )}`,
+          );
+        }
       }
     }
 
