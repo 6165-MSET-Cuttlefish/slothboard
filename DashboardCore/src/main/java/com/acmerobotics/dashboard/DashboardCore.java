@@ -49,6 +49,7 @@ public class DashboardCore {
                     .registerTypeAdapter(CustomVariable.class, new ConfigVariableSerializer())
                     .registerTypeAdapter(CustomVariable.class, new ConfigVariableDeserializer())
                     .serializeNulls()
+                    .disableHtmlEscaping()
                     .create();
 
     /**
@@ -90,6 +91,12 @@ public class DashboardCore {
                         } else {
                             packet.field().clear();
                         }
+                    }
+
+                    try {
+                        TelemetryBatch.dropRepeatedDisplays(telemetryToSend);
+                    } catch (RuntimeException e) {
+                        // A packet changed after it was queued: send the batch whole.
                     }
 
                     sendAll(new ReceiveTelemetry(telemetryToSend));
@@ -198,7 +205,7 @@ public class DashboardCore {
         synchronized (pendingTelemetry) {
             // TODO: a circular buffer is probably a better idea, but this will work for now
             if (pendingTelemetry.size() > 100) {
-                return;
+                pendingTelemetry.remove(0);
             }
 
             pendingTelemetry.add(telemetryPacket);

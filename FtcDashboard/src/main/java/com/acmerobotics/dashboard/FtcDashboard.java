@@ -971,7 +971,7 @@ public class FtcDashboard implements OpModeManagerImpl.Notifications, DashboardT
         @Override
         public void send(Message message) {
             try {
-                String messageStr = DashboardCore.GSON.toJson(message);
+                String messageStr = message.toJson(DashboardCore.GSON);
                 send(messageStr);
             } catch (IOException e) {
                 // A peer that vanished without closing would otherwise keep the capture monitor
@@ -1467,7 +1467,8 @@ public class FtcDashboard implements OpModeManagerImpl.Notifications, DashboardT
             opModeManager.registerListener(this);
         }
 
-        sendOpModes();
+        // Android blocks socket writes on the main thread, which runs this hook at startup.
+        new Thread(this::sendOpModes).start();
 
         // This gets called every time the robot soft-restarts, which includes when
         // modifying/switching configs

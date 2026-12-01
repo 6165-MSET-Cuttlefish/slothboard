@@ -206,6 +206,16 @@ public class TelemetryPacket {
         telemetryFrame = true;
     }
 
+    public long getTimestamp() {
+        return timestamp;
+    }
+
+    /** Keeps the data, log, markers and drawing but leaves nothing for the Telemetry view. */
+    public void dropDisplay() {
+        items = new ArrayList<>();
+        telemetryFrame = false;
+    }
+
     public boolean isTelemetryFrame() {
         return telemetryFrame;
     }
