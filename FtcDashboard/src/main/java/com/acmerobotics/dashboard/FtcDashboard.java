@@ -78,6 +78,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TimeZone;
@@ -1621,6 +1622,19 @@ public class FtcDashboard implements OpModeManagerImpl.Notifications, DashboardT
      */
     public <T> void addConfigVariable(String category, String name, ValueProvider<T> provider) {
         core.addConfigVariable(category, name, provider);
+    }
+
+    /**
+     * Add several config variables to one category and send the config to the clients once.
+     * {@link #addConfigVariable(String, String, ValueProvider)} sends the whole config for each
+     * variable.
+     *
+     * @param category top-level category
+     * @param providers getter/setter for each variable, by name
+     */
+    public void addConfigVariables(
+            String category, Map<String, ? extends ValueProvider<?>> providers) {
+        core.addConfigVariables(category, providers);
     }
 
     /**

@@ -130,6 +130,53 @@ public class ConfigBaselineTests {
         return core;
     }
 
+    private static ValueProvider<Double> holding(double[] cell) {
+        return new ValueProvider<Double>() {
+            @Override
+            public Double get() {
+                return cell[0];
+            }
+
+            @Override
+            public void set(Double value) {
+                cell[0] = value;
+            }
+        };
+    }
+
+    @Test
+    public void addingSeveralVariablesSendsTheConfigOnceAndKeepsEachOnesFirstValue() {
+        DashboardCore core = new DashboardCore();
+        core.enabled = true;
+        List<Message> sent = new ArrayList<>();
+        core.newSocket(sent::add).onOpen();
+        sent.clear();
+
+        double[] up = {0.2};
+        double[] down = {0.8};
+        java.util.Map<String, ValueProvider<Double>> states = new java.util.LinkedHashMap<>();
+        states.put("UP", holding(up));
+        states.put("DOWN", holding(down));
+        core.addConfigVariables("Arm states", states);
+
+        assertEquals(1, sent.size());
+        assertEquals(MessageType.RECEIVE_CONFIG, sent.get(0).getType());
+        String config = DashboardCore.GSON.toJson(sent.get(0));
+        assertTrue(config.contains("\"UP\":{\"__type\":\"double\",\"__value\":0.2}"), config);
+        assertTrue(config.contains("\"DOWN\":{\"__type\":\"double\",\"__value\":0.8}"), config);
+
+        up[0] = 0.5;
+        core.addConfigVariables("Arm states", states);
+        String baseline = baseline(core);
+        assertTrue(baseline.contains("\"UP\":{\"__type\":\"double\",\"__value\":0.2}"), baseline);
+        assertTrue(
+                baseline.contains("\"DOWN\":{\"__type\":\"double\",\"__value\":0.8}"), baseline);
+
+        sent.clear();
+        core.addConfigVariables("Arm states", new java.util.HashMap<String, ValueProvider<Double>>());
+        assertTrue(sent.isEmpty());
+    }
+
     private static String baseline(DashboardCore core) {
         List<Message> sent = new ArrayList<>();
         core.newSocket(sent::add)

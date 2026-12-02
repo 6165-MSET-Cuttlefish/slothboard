@@ -18,6 +18,7 @@ import com.google.gson.GsonBuilder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -295,19 +296,35 @@ public class DashboardCore {
      * @param <T> variable type
      */
     public <T> void addConfigVariable(String category, String name, ValueProvider<T> provider) {
+        addConfigVariables(category, Collections.singletonMap(name, provider));
+    }
+
+    /**
+     * Add several config variables to one category and send the config to the clients once.
+     *
+     * @param category top-level category
+     * @param providers getter/setter for each variable, by name
+     */
+    public void addConfigVariables(
+            String category, Map<String, ? extends ValueProvider<?>> providers) {
+        if (providers.isEmpty()) {
+            return;
+        }
         configRoot.with(
                 v -> {
-                    CustomVariable catVar = (CustomVariable) v.getVariable(category);
-                    if (catVar != null) {
-                        catVar.putVariable(name, new BasicVariable<>(provider));
-                    } else {
-                        catVar = new CustomVariable();
-                        catVar.putVariable(name, new BasicVariable<>(provider));
+                    CustomVariable existing = (CustomVariable) v.getVariable(category);
+                    final CustomVariable catVar =
+                            existing != null ? existing : new CustomVariable();
+                    if (existing == null) {
                         v.putVariable(category, catVar);
                     }
 
                     CustomVariable added = new CustomVariable();
-                    added.putVariable(name, catVar.getVariable(name));
+                    for (Map.Entry<String, ? extends ValueProvider<?>> e : providers.entrySet()) {
+                        catVar.putVariable(e.getKey(), new BasicVariable<>(e.getValue()));
+                        added.putVariable(e.getKey(), catVar.getVariable(e.getKey()));
+                    }
+                    CustomVariable copy = deepCopyConfig(added);
                     configBaseline.with(
                             baseline -> {
                                 CustomVariable baselineCatVar =
@@ -316,9 +333,10 @@ public class DashboardCore {
                                     baselineCatVar = new CustomVariable();
                                     baseline.putVariable(category, baselineCatVar);
                                 }
-                                if (baselineCatVar.getVariable(name) == null) {
-                                    baselineCatVar.putVariable(
-                                            name, deepCopyConfig(added).getVariable(name));
+                                for (String name : providers.keySet()) {
+                                    if (baselineCatVar.getVariable(name) == null) {
+                                        baselineCatVar.putVariable(name, copy.getVariable(name));
+                                    }
                                 }
                             });
 
