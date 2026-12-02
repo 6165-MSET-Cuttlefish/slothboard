@@ -2,6 +2,14 @@ import React from 'react';
 import { ReactComponent as RemoveCircleOutline } from '@/assets/icons/remove_circle_outline.svg';
 import { ReactComponent as ExpandMore } from '@/assets/icons/expand_more.svg';
 
+// Names, serial numbers and custom attributes are typed by hand; an unescaped & < or " breaks the saved file.
+export const xmlAttr = (value: unknown): string =>
+  String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
 export interface MaxDevices {
   controlHubs: number;
   expansionHubs: number;
@@ -220,7 +228,7 @@ export class StandardDevice extends Device {
     this.typeObj = typeObj;
   }
   public override toString() {
-    return `<${this.key} name="${this.name}" port="${
+    return `<${this.key} name="${xmlAttr(this.name)}" port="${
       isNaN(this.port) ? 0 : this.port
     }" />`;
   }
@@ -271,7 +279,7 @@ export class I2c extends Device {
     this.key = i2cType.AdafruitBNO055;
   }
   public override toString() {
-    return `<${this.key} name="${this.name}" port="${
+    return `<${this.key} name="${xmlAttr(this.name)}" port="${
       isNaN(this.port) ? 0 : this.port
     }" bus="${isNaN(this.bus) ? 0 : this.bus}" />`;
   }
@@ -313,11 +321,11 @@ export class EthernetDevice extends Device {
     this.key = 'EthernetDevice';
   }
   public override toString() {
-    return `<${this.key} name="${this.name}" serialNumber="${
-      this.serialNumber
-    }" port="${isNaN(this.port) ? 0 : this.port}" ipAddress="${
-      this.ipAddress
-    }" />`;
+    return `<${this.key} name="${xmlAttr(this.name)}" serialNumber="${xmlAttr(
+      this.serialNumber,
+    )}" port="${isNaN(this.port) ? 0 : this.port}" ipAddress="${xmlAttr(
+      this.ipAddress,
+    )}" />`;
   }
   public override renderAsGui(
     configChangeCallback: () => void,
@@ -387,7 +395,9 @@ export class Webcam extends Device {
     this.key = 'Webcam';
   }
   public override toString() {
-    return `<${this.key} name="${this.name}" serialNumber="${this.serialNumber}" />`;
+    return `<${this.key} name="${xmlAttr(this.name)}" serialNumber="${xmlAttr(
+      this.serialNumber,
+    )}" />`;
   }
   public override renderAsGui(
     configChangeCallback: () => void,
@@ -450,7 +460,7 @@ export class CustomDevice extends Device {
 
   public override toString() {
     const attrStr = this.attributes
-      .map(({ key, val }) => `${key}="${val}"`)
+      .map(({ key, val }) => `${key}="${xmlAttr(val)}"`)
       .join(' ');
     return `<${this.key} ${attrStr} />`;
   }
@@ -549,7 +559,7 @@ export abstract class Hub extends Device {
 
   public override toString(): string {
     const lines: string[] = [
-      `<${this.key} name="${this.name}" port="${
+      `<${this.key} name="${xmlAttr(this.name)}" port="${
         isNaN(this.port) ? 0 : this.port
       }">`,
     ];
@@ -830,7 +840,7 @@ export class Custom extends Hub {
 
   public override toString() {
     const attrStr = this.attributes
-      .map(({ key, val }) => `${key}="${val}"`)
+      .map(({ key, val }) => `${key}="${xmlAttr(val)}"`)
       .join(' ');
     return attrStr.length > 0
       ? `<${this.key} ${attrStr} />`
@@ -1177,7 +1187,11 @@ export class Robot {
     lines.push(`<Robot type="FirstInspires-FTC">`);
     for (const usb of this.usbDevices) {
       lines.push(
-        `    <LynxUsbDevice name="${usb.name}" parentModuleAddress="${usb.parentModuleAddress}" serialNumber="${usb.serialNumber}">`,
+        `    <LynxUsbDevice name="${xmlAttr(
+          usb.name,
+        )}" parentModuleAddress="${xmlAttr(
+          usb.parentModuleAddress,
+        )}" serialNumber="${xmlAttr(usb.serialNumber)}">`,
       );
       for (const hub of [...usb.controlHubs, ...usb.expansionHubs]) {
         hub
