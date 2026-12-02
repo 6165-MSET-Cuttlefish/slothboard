@@ -74,17 +74,13 @@ import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.Charset;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Collections;
-import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.SortedMap;
+import java.util.TimeZone;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -475,13 +471,6 @@ public class FtcDashboard implements OpModeManagerImpl.Notifications, DashboardT
 
         private final boolean opModeManagerOnly;
 
-        // logcat's threadtime stamps carry no year, so they are read against the year the monitor
-        // started, in the device's own time zone.
-        private final SimpleDateFormat timestampFormat =
-                new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US);
-        private final String timestampYear =
-                String.valueOf(Calendar.getInstance().get(Calendar.YEAR));
-
         private volatile boolean running = true;
         private volatile Process logcatProcess;
 
@@ -639,16 +628,8 @@ public class FtcDashboard implements OpModeManagerImpl.Notifications, DashboardT
         }
 
         private long parseLogcatTimestamp(String date, String time) {
-            try {
-                Date parsed = timestampFormat.parse(timestampYear + "-" + date + " " + time);
-                if (parsed != null) {
-                    return parsed.getTime();
-                }
-            } catch (ParseException e) {
-                // Fall back to the time the line was read.
-            }
-
-            return System.currentTimeMillis();
+            return LogcatTimestamps.toMillis(
+                    date, time, System.currentTimeMillis(), TimeZone.getDefault());
         }
 
         // threadtime reports levels as single letters; the client keys its colors and labels off
